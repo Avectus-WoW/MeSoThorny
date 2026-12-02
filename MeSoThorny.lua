@@ -59,7 +59,9 @@ local DEFAULTS = {
     cutoff = 1,          -- minutes; 0 = only when the buff is missing
     defer = true,        -- leave it to a stronger caster in the group (Comm.lua)
     tanksOnly = true,    -- list only members whose party/raid role is tank
+    tankMode = true,     -- as a tank left to a stronger druid: list yourself; click = whisper them
     mode = "list",       -- "list": name rows; "icons": a row of spell icons
+    grow = "down",       -- which way the buttons stack: "down", "up", "right", "left"
     whisperStronger = true, -- as a druid tank, whisper the stronger druid for Thorns
     whisperMsg = "May I please have Thorns, thank you.",
     showMinimap = true,
@@ -245,6 +247,38 @@ local function Mode()
     return db and db.mode == "icons" and "icons" or "list"
 end
 
+local GROW_POINT = { down = "TOPLEFT", up = "BOTTOMLEFT", right = "TOPLEFT", left = "TOPRIGHT" }
+local function Grow()
+    local g = db and db.grow
+    return GROW_POINT[g] and g or "down"
+end
+
+-- One cell's size and gap in the current look.
+local function Cell()
+    if Mode() == "icons" then return CELL_W, CELL_H, ICON_GAP end
+    return BUTTON_W, BUTTON_H, GAP
+end
+
+-- Where cell i's top-left corner sits: the anchor point it hangs from and
+-- the offset. Cell 1 is at the anchor's pinned edge (GROW_POINT).
+local function CellOffset(i)
+    local w, h, gap = Cell()
+    local g = Grow()
+    if g == "up" then return "BOTTOMLEFT", 0, (i - 1) * (h + gap) + h end
+    if g == "right" then return "TOPLEFT", (i - 1) * (w + gap), 0 end
+    if g == "left" then return "TOPRIGHT", -(i - 1) * (w + gap) - w, 0 end
+    return "TOPLEFT", 0, -(i - 1) * (h + gap)
+end
+
+-- Puts a button in cell i (an icon is centered in its cell; its name hangs
+-- below it).
+local function PlaceInCell(b, i)
+    local point, x, y = CellOffset(i)
+    if Mode() == "icons" then x = x + (CELL_W - ICON_SIZE) / 2 end
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", anchor, point, x, y)
+end
+
 -- Ready: on and able to cast. Active: ready and not leaving it to a
 -- stronger caster in the group (Comm.lua).
 local function Ready()
@@ -281,15 +315,8 @@ local function ButtonOnEnter(self)
     GameTooltip:Show()
 end
 
-local function Button(i)
-    local b = buttons[i]
-    if b then return b end
-    b = CreateFrame("Button", "MeSoThornyButton" .. i, anchor, "SecureActionButtonTemplate")
-    b:SetSize(BUTTON_W, BUTTON_H)
-    b:RegisterForClicks("AnyUp", "AnyDown")
-    b:SetAttribute("type", "spell")
-    b:SetAttribute("spell", ns.SpellName())
-
+-- Both looks on a button: the list row and the icon. ApplyMode picks one.
+local function Decorate(b)
     -- List look: a row with icon, name, expected damage and time.
     local bg = b:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -350,6 +377,17 @@ local function Button(i)
     b.iconName:SetWordWrap(false)
 
     b.iconParts = { big, b.countText, b.iconDmg, b.iconName }
+end
+
+local function Button(i)
+    local b = buttons[i]
+    if b then return b end
+    b = CreateFrame("Button", "MeSoThornyButton" .. i, anchor, "SecureActionButtonTemplate")
+    b:SetSize(BUTTON_W, BUTTON_H)
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("type", "spell")
+    b:SetAttribute("spell", ns.SpellName())
+    Decorate(b)
 
     b:SetScript("OnEnter", ButtonOnEnter)
     b:SetScript("OnLeave", GameTooltip_Hide)
@@ -427,10 +465,12 @@ end
 local function SizeAnchor(n)
     if InCombatLockdown() then return end
     n = math.max(n, 1)
-    if Mode() == "icons" then
-        anchor:SetSize(n * CELL_W + (n - 1) * ICON_GAP, CELL_H)
+    local w, h, gap = Cell()
+    local g = Grow()
+    if g == "left" or g == "right" then
+        anchor:SetSize(n * w + (n - 1) * gap, h)
     else
-        anchor:SetSize(BUTTON_W, n * BUTTON_H + (n - 1) * GAP)
+        anchor:SetSize(w, n * h + (n - 1) * gap)
     end
 end
 
@@ -443,12 +483,7 @@ local function Place(units)
         ApplyMode(b, mode)
         b.unit = u
         b:SetAttribute("unit", u)
-        b:ClearAllPoints()
-        if mode == "icons" then
-            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", (i - 1) * (CELL_W + ICON_GAP) + (CELL_W - ICON_SIZE) / 2, 0)
-        else
-            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * (BUTTON_H + GAP))
-        end
+        PlaceInCell(b, i)
         SetNameText(b, u)
         b:Show()
     end
@@ -550,11 +585,115 @@ local function CheckTankWhisper()
     end
 end
 
+-------------------------------------------------------------------------------
+--  Tank Mode: you're marked as tank and MeSoThorny leaves Thorns to a
+--  stronger druid, so you have no buttons. You still get an entry for
+--  yourself while your Thorns is missing or low; clicking it whispers that
+--  druid your Tank Whisper message.
+--
+--  It's a plain (not secure) button: it only whispers, never casts, so it can
+--  be shown, hidden and retargeted in combat too. It sits just above the list
+--  (Icons: just left of it).
+-------------------------------------------------------------------------------
+local askBtn
+local ASK_GAP = 5
+local askClickedAt = -ASK_GAP
+
+-- The druid to ask, or nil when Tank Mode doesn't apply right now.
+local function AskTarget()
+    if BUFF.key ~= "THORNS" or not (db.tankMode and Ready() and IsTank("player")) then return nil end
+    local target = ns.DeferTo and ns.DeferTo()
+    if not target then return nil end
+    local unit = ns.PeerUnit and ns.PeerUnit(target)
+    local class
+    if unit then class = select(2, UnitClass(unit)) end
+    if Secret(class) or class ~= "DRUID" then return nil end
+    return target
+end
+
+local function AskOnClick(self)
+    local target = self.target
+    if not target then return end
+    if GetTime() - askClickedAt < ASK_GAP then
+        Print("Already asked " .. target .. ".")
+        return
+    end
+    askClickedAt = GetTime()
+    if SendWhisper(ns.WhisperMessage(), target) then
+        whispered, whisperedAt = true, GetTime() -- the automatic whisper won't repeat it
+        Print("Asked " .. target .. " for " .. ns.SpellName() .. ".")
+    end
+end
+
+local function AskOnEnter(self)
+    if not self.target then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("MeSoThorny: Tank Mode", 0.4, 0.8, 0.4)
+    GameTooltip:AddLine("Click: whisper " .. self.target .. ":", 1, 1, 1)
+    GameTooltip:AddLine("\"" .. ns.WhisperMessage() .. "\"", 0.8, 0.8, 0.8, true)
+    local mine = ns.ExpectedDamage()
+    local theirs = ns.PeerDamage and ns.PeerDamage(self.target)
+    if mine and theirs then
+        GameTooltip:AddLine(("Their Thorns: about %d per hit. Yours: about %d."):format(theirs, mine),
+            0.8, 0.8, 0.8, true)
+    end
+    GameTooltip:Show()
+end
+
+local function PaintAsk()
+    local target = AskTarget()
+    local st, left
+    if target then
+        st, left = Status("player")
+        if st == nil and askBtn then st = askBtn.status end -- unreadable: keep it
+    end
+    if not target or (st ~= "missing" and st ~= "low") then
+        if askBtn then
+            askBtn.target, askBtn.status = nil, nil
+            askBtn:Hide()
+        end
+        return
+    end
+
+    if not askBtn then
+        askBtn = CreateFrame("Button", "MeSoThornyAskButton", UIParent)
+        askBtn:SetFrameStrata("MEDIUM")
+        askBtn:RegisterForClicks("LeftButtonUp")
+        Decorate(askBtn)
+        askBtn:SetScript("OnClick", AskOnClick)
+        askBtn:SetScript("OnEnter", AskOnEnter)
+        askBtn:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    askBtn.target, askBtn.status = target, st
+
+    local mode = Mode()
+    local key = mode .. Grow()
+    if askBtn.posKey ~= key then
+        askBtn.posKey = key
+        ApplyMode(askBtn, mode)
+        PlaceInCell(askBtn, 0) -- the cell before the first: opposite the growth
+    end
+    SetNameText(askBtn, "player")
+
+    local low = st == "low" and left
+    local clock = low and ("%d:%02d"):format(math.floor(left / 60), math.floor(left % 60))
+    if mode == "icons" then
+        for _, t in ipairs(askBtn.border) do t:SetShown(not low) end
+        askBtn.countText:SetText(clock or "")
+        askBtn.iconDmg:SetText("|cff66ccffask|r")
+    else
+        askBtn.timeText:SetText(clock and ("|cffffd100" .. clock .. "|r") or "|cffff5050missing|r")
+        askBtn.dmgText:SetText("|cff66ccffask " .. target .. "|r")
+    end
+    askBtn:Show()
+end
+
 -- Repaints (in combat) or re-lays out (out of combat).
 local function Update()
     if not anchor then return end
     if ns.RecalcDefer then ns.RecalcDefer() end
     CheckTankWhisper()
+    PaintAsk()
     if InCombatLockdown() then
         for i = 1, shown do Paint(buttons[i]) end
     else
@@ -580,6 +719,24 @@ end
 -------------------------------------------------------------------------------
 --  Position (Edit Mode moves the anchor; EditMode.lua)
 -------------------------------------------------------------------------------
+-- The anchor is pinned by the corner the buttons grow away from (grow down:
+-- its top-left; up: bottom-left; left: top-right), so a growing list never
+-- moves the first button.
+function ns.SavePosition()
+    local left, top, right, bottom = anchor:GetLeft(), anchor:GetTop(), anchor:GetRight(), anchor:GetBottom()
+    if not (left and top) then return end
+    local point = GROW_POINT[Grow()]
+    local x, y
+    if point == "TOPRIGHT" then
+        x, y = right - UIParent:GetRight(), top - UIParent:GetTop()
+    elseif point == "BOTTOMLEFT" then
+        x, y = left - UIParent:GetLeft(), bottom - UIParent:GetBottom()
+    else
+        x, y = left - UIParent:GetLeft(), top - UIParent:GetTop()
+    end
+    db.position = { point = point, relPoint = point, x = x, y = y }
+end
+
 function ns.ApplyPosition()
     if InCombatLockdown() then return end
     local p = db.position
@@ -589,13 +746,22 @@ function ns.ApplyPosition()
     else
         anchor:SetPoint("CENTER", UIParent, "CENTER", -300, 120)
     end
+    -- Saved by an older version, the default, or another grow direction:
+    -- re-pin by the current grow corner where the box is now.
+    if not (type(p) == "table" and p.point == GROW_POINT[Grow()]) and anchor:GetLeft() then
+        ns.SavePosition()
+        anchor:ClearAllPoints()
+        local q = db.position
+        anchor:SetPoint(q.point, UIParent, q.relPoint, q.x, q.y)
+    end
 end
 
-function ns.SavePosition()
-    local point, _, relPoint, x, y = anchor:GetPoint(1)
-    if point then
-        db.position = { point = point, relPoint = relPoint, x = x, y = y }
-    end
+-- Grow direction changed: keep the box where it is, pinned by the new corner.
+function ns.SetGrow()
+    if InCombatLockdown() then return end
+    ns.SavePosition()
+    ns.ApplyPosition()
+    ns.Refresh()
 end
 
 function ns.ResetPosition()
@@ -693,6 +859,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if shown > 0 or not InCombatLockdown() then Queue() end
     else
         -- login, zoning, spells, pet changes
+        if event == "PLAYER_LOGIN" then ns.ApplyPosition() end -- re-pin once the screen is sized
         UpdateCanCast()
         SyncSpellAttribute()
         Queue()

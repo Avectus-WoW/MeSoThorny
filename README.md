@@ -32,7 +32,9 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 |---|---|
 | Enabled | Turns the buttons on or off. |
 | Display | List (rows) or Icons. |
+| Grow Direction | Down, Up, Right or Left: which way more buttons are added, in both List and Icons. The first button stays put. |
 | Show Tanks Only | On by default. Only players marked as tank get a button: the Tank role (Role Check or Set Role) or the raid's Main Tank assignment. That includes you when you're the tank. With nobody marked as tank, there are no buttons, solo too. |
+| Tank Mode | Druids, on by default. When you're the tank and a stronger druid has Thorns duty, you still get an entry for yourself while your Thorns is missing or low. Clicking it whispers that druid instead of casting. |
 | Remind When Under | Minutes left at which a player gets a button again (0 = only when missing). Up to 9 for Thorns, 29 for Fire Shield. |
 | Leave It to a Stronger Caster | When another MeSoThorny user casts a stronger version of your buff, only they get the buttons (on by default). |
 | Whisper the Stronger Druid When I Tank | Druids: while you tank without Thorns, whisper the stronger druid once to ask for it (on by default). The message is on the Tank Whisper page. |
@@ -71,6 +73,7 @@ MeSoThorny users in the same party or raid tell each other how strong their buff
 - **Strength** is the rank's damage per hit plus 6% of the caster's spell power in that school: Nature for Thorns, Fire for Fire Shield. The game doesn't expose spell coefficients. 6% is the community-measured value for Thorns on Forever. **For Fire Shield, 6% is an assumption:** its real scaling hasn't been measured, so it uses the Thorns value for now. Improved Imp isn't counted.
 - **Ties** go to the name that comes first alphabetically, so exactly one caster wins.
 - **Fallback:** if the strongest caster dies, goes offline, leaves the group, dismisses their Imp, turns MeSoThorny off or isn't heard from for about three minutes, the next strongest gets the buttons. This works in combat too.
+- **Tank Mode (Thorns only):** when you're a druid marked as tank and a stronger druid has Thorns duty, you get no cast buttons, but an entry for yourself still appears while your Thorns is missing or running low: marked "ask", on the other side of the first button from the way the list grows. Clicking it whispers that druid your Tank Whisper message. It's a plain button that never casts, so it works in combat too.
 - **Tank whisper (Thorns only):** when you're a druid marked as tank, your own Thorns is missing or running low, and a stronger MeSoThorny druid is in the group, MeSoThorny whispers them once: "May I please have Thorns, thank you." Only druids are whispered. It asks again only after Thorns has been back up, never more than once a minute. Change the message on the **Tank Whisper** options page or with `/thorny message <text>`. Turn it off with **Whisper the Stronger Druid When I Tank**.
 - **Fire Shield** only counts warlocks whose Imp is out with Fire Shield on its pet bar. Summoning or dismissing the Imp updates the group right away.
 - Players without MeSoThorny aren't counted, because they can't say how strong they are.

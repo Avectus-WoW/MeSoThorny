@@ -51,6 +51,7 @@ local function Build()
     overlay:SetScript("OnDragStop", function()
         anchor:StopMovingOrSizing()
         ns.SavePosition()
+        ns.ApplyPosition() -- re-pin by the grow corner
     end)
     overlay:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")

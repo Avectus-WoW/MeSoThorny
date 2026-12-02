@@ -65,6 +65,12 @@ function ns.RegisterSettings()
         .. "so you can refresh it before it drops. At 0 you're reminded only once it's gone.\n\n"
         .. "In combat the game can hide how long a buff has left. Then only a missing buff shows.")
 
+    local tankModeTip = "Checked: when you're marked as tank and MeSoThorny leaves Thorns to a "
+        .. "stronger druid (so you have no buttons), you still get an entry for yourself while "
+        .. "your Thorns is missing or running low. Clicking it whispers that druid your Tank "
+        .. "Whisper message (set it on the Tank Whisper page). It never casts.\n\n"
+        .. "Unchecked: no entry for yourself; the stronger druid sees you in their list."
+
     local function ModeOptions()
         local c = Settings.CreateControlTextContainer()
         c:Add("list", "List")
@@ -81,12 +87,33 @@ function ns.RegisterSettings()
             .. "means missing; a countdown on the icon means it's running low.")
     end
 
+    local function GrowOptions()
+        local c = Settings.CreateControlTextContainer()
+        c:Add("down", "Down")
+        c:Add("up", "Up")
+        c:Add("right", "Right")
+        c:Add("left", "Left")
+        return c:GetData()
+    end
+    if Settings.CreateDropdown and Settings.CreateControlTextContainer then
+        Settings.CreateDropdown(category,
+            Register("grow", "Grow Direction", function() ns.SetGrow() end),
+            GrowOptions,
+            "Which way more buttons are added, in both List and Icons. The first button stays "
+            .. "put. The Tank Mode entry sits on the other side of the first button.")
+    end
+
     Settings.CreateCheckbox(category,
         Register("tanksOnly", "Show Tanks Only", function() ns.Refresh() end),
         "Checked: only group members marked as tank get a button: the Tank role "
         .. "(Role Check or Set Role) or the raid's Main Tank assignment. That includes you "
         .. "when you're the tank. Nobody marked as tank means no buttons, solo too.\n\n"
         .. "Unchecked: everyone in the group.")
+
+    if ns.BUFF.key == "THORNS" then
+        Settings.CreateCheckbox(category,
+            Register("tankMode", "Tank Mode", function() ns.Refresh() end), tankModeTip)
+    end
 
     Settings.CreateCheckbox(category,
         Register("defer", "Leave It to a Stronger Caster", function() ns.Refresh() end),
