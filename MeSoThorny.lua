@@ -351,7 +351,6 @@ local function Button(i)
 
     b.iconParts = { big, b.countText, b.iconDmg, b.iconName }
 
-    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b:SetScript("OnEnter", ButtonOnEnter)
     b:SetScript("OnLeave", GameTooltip_Hide)
     b:Hide()
@@ -367,7 +366,9 @@ local function ApplyMode(b, mode)
     for _, r in ipairs(b.listParts) do r:SetShown(list) end
     for _, r in ipairs(b.iconParts) do r:SetShown(not list) end
     for _, t in ipairs(b.border) do t:Hide() end
-    if list then b:SetSize(BUTTON_W, BUTTON_H) else b:SetSize(CELL_W, CELL_H) end
+    -- Icons: the button (and its click area) is just the icon; the name hangs
+    -- below it, outside the button.
+    if list then b:SetSize(BUTTON_W, BUTTON_H) else b:SetSize(ICON_SIZE, ICON_SIZE) end
 end
 
 local function SetNameText(b, u)
@@ -444,7 +445,7 @@ local function Place(units)
         b:SetAttribute("unit", u)
         b:ClearAllPoints()
         if mode == "icons" then
-            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", (i - 1) * (CELL_W + ICON_GAP), 0)
+            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", (i - 1) * (CELL_W + ICON_GAP) + (CELL_W - ICON_SIZE) / 2, 0)
         else
             b:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * (BUTTON_H + GAP))
         end
