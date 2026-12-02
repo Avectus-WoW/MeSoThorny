@@ -1,9 +1,9 @@
 -------------------------------------------------------------------------------
 --  MeSoThorny - Edit Mode
 --
---  While the game's Edit Mode is open, a highlighted box covers the buttons
---  (at least three rows tall, so there is something to grab with nobody
---  missing the buff). Dragging it moves the buttons. The position is saved
+--  While the game's Edit Mode is open, or in Preview (/thorny preview), a
+--  highlighted box covers sample buttons in the current look. Dragging it
+--  moves the buttons. The position is saved
 --  per character in MeSoThornyDB, not in the Edit Mode layout, so it is the
 --  same in every layout.
 --
@@ -26,7 +26,7 @@ local function Build()
 
     local fill = overlay:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints()
-    fill:SetColorTexture(0.25, 0.55, 1, 0.3)
+    fill:SetColorTexture(0.25, 0.55, 1, 0.15)
 
     -- A thin border, like Edit Mode's own selection boxes.
     local function Edge(p1, p2, horizontal)
@@ -41,8 +41,9 @@ local function Build()
     Edge("TOPRIGHT", "BOTTOMRIGHT", false)
 
     local label = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("CENTER")
+    label:SetPoint("BOTTOM", overlay, "TOP", 0, 3)
     label:SetText("MeSoThorny")
+    overlay.label = label
 
     overlay:SetScript("OnDragStart", function()
         if InCombatLockdown() then return end
@@ -63,11 +64,49 @@ local function Build()
     overlay:SetScript("OnLeave", GameTooltip_Hide)
 end
 
+function ns.UpdateMover()
+    if not overlay then return end
+    overlay:SetShown(ns.editing or ns.preview)
+    overlay.label:SetText(ns.editing and "MeSoThorny"
+        or "MeSoThorny preview: drag to move, /thorny preview to close")
+end
+
 local function SetEditing(on)
     if InCombatLockdown() then return end
     ns.editing = on
-    if on then overlay:Show() else overlay:Hide() end
-    ns.Refresh() -- resizes the box: at least three rows while editing
+    ns.UpdateMover()
+    ns.Refresh() -- shows or hides the samples
+end
+
+function ns.SetPreview(on)
+    if on and InCombatLockdown() then
+        ns.Print("The preview can't open in combat.")
+        return
+    end
+    ns.preview = on and true or false
+    ns.UpdateMover()
+    ns.Refresh()
+    if ns.preview then
+        ns.Print("Preview on. Drag the blue box to move the buttons; /thorny preview turns it off.")
+    else
+        ns.Print("Preview off.")
+    end
+end
+
+-- Closes the options and opens the game's Edit Mode, like Game Menu > Edit Mode.
+function ns.OpenEditMode()
+    if InCombatLockdown() then
+        ns.Print("Edit Mode can't open in combat.")
+        return
+    end
+    if not EditModeManagerFrame then
+        ns.Print("This client has no Edit Mode. Use /thorny preview to move the buttons.")
+        return
+    end
+    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+    if not pcall(ShowUIPanel, EditModeManagerFrame) then
+        ns.Print("Couldn't open Edit Mode. Open it from the Game Menu, or use /thorny preview.")
+    end
 end
 
 function ns.InitEditMode()

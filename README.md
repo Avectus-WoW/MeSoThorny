@@ -19,7 +19,8 @@ Made for **WoW Forever** (interface `16001`). No other addons needed. It does no
 - **Expected damage:** shown when your rank and spell power can be read. Hover a button to see the math, and the damage of the buff they have now when the game shares it.
 - **Refresh before it drops:** a player also gets a button when their buff has less than your chosen number of minutes left. At 0 you're reminded only once it's gone.
 - **Works in combat:** the buttons are secure action buttons, like action bars and raid frames, so a click casts even mid-fight. See [In combat](#in-combat) for how they behave.
-- **Edit Mode:** open Edit Mode (Game Menu > Edit Mode) and drag the blue MeSoThorny box to move the buttons.
+- **Edit Mode:** open Edit Mode (Game Menu > Edit Mode, the **Edit Mode** button in the options, or `/thorny edit`). Sample buttons appear in your current look; drag the blue MeSoThorny box to move them.
+- **Preview:** `/thorny preview` (or **Preview** in the options) shows the same samples and blue box without Edit Mode, to check the look or move it. Combat turns it off.
 - **Strongest caster only:** when several MeSoThorny users in the group cast the same buff, only the one with the strongest version gets the buttons. See [Groups with more than one caster](#groups-with-more-than-one-caster).
 - **Keybind:** Key Bindings > AddOns > MeSoThorny > "Buff the top member in the list".
 - **Minimap button** with a tooltip that lists who needs the buff.
@@ -47,6 +48,8 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 |---|---|
 | `/thorny` or `/mesothorny` | Open the options |
 | `/thorny toggle` | Turn the reminders on or off |
+| `/thorny edit` | Open Edit Mode to move the buttons |
+| `/thorny preview` | Show or hide sample buttons and a box to move them |
 | `/thorny reset` | Reset the button position |
 | `/thorny message <text>` | Set the tank whisper (druids). `/thorny message` shows it, `/thorny message reset` restores the default. |
 | `/thorny debug` | Print what the addon sees for each group member (useful in bug reports) |

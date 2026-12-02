@@ -492,10 +492,91 @@ local function Place(units)
     SizeAnchor(ns.editing and math.max(shown, 3) or shown)
 end
 
+-------------------------------------------------------------------------------
+--  Preview: sample entries in the current look, shown in Edit Mode and with
+--  /thorny preview (or the Preview button in the options), so the look, the
+--  grow direction and the position can be set without a group. Plain frames
+--  (never cast); the real buttons are hidden meanwhile. Out of combat only.
+-------------------------------------------------------------------------------
+local SAMPLES = {
+    { st = "missing" },                                       -- you
+    { name = "Tankenstein", class = "WARRIOR", st = "low", left = 83 },
+    { name = "Barkley", class = "PALADIN", st = "missing" },
+}
+local samples = {}      -- [i] = frame; [0] = the Tank Mode sample
+
+function ns.Previewing()
+    return (ns.preview or ns.editing) and true or false
+end
+
+local function SampleFrame(i)
+    local b = samples[i]
+    if b then return b end
+    b = CreateFrame("Frame", nil, anchor)
+    Decorate(b)
+    samples[i] = b
+    return b
+end
+
+local function PaintSample(b, i, s, mode)
+    local key = mode .. Grow()
+    if b.posKey ~= key then
+        b.posKey = key
+        ApplyMode(b, mode)
+        PlaceInCell(b, i)
+    end
+    local name, class = s.name, s.class
+    if not name then name, class = UnitName("player"), CLASS end
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    local r, g, bl = 1, 1, 1
+    if c then r, g, bl = c.r, c.g, c.b end
+    b.nameText:SetText(name); b.nameText:SetTextColor(r, g, bl)
+    b.iconName:SetText(name); b.iconName:SetTextColor(r, g, bl)
+
+    local clock = s.left and ("%d:%02d"):format(math.floor(s.left / 60), s.left % 60)
+    local dmg = ns.ExpectedDamage() or BUFF.base[#BUFF.base]
+    local extra = s.ask and ("ask " .. s.ask) or ("~" .. dmg .. " dmg")
+    if mode == "icons" then
+        for _, t in ipairs(b.border) do t:SetShown(s.st == "missing") end
+        b.countText:SetText(clock or "")
+        b.iconDmg:SetText(s.ask and "|cff66ccffask|r" or ("~" .. dmg))
+    else
+        b.timeText:SetText(clock and ("|cffffd100" .. clock .. "|r") or "|cffff5050missing|r")
+        b.dmgText:SetText((s.ask and "|cff66ccff" or "|cff99dd99") .. extra .. "|r")
+    end
+    b:SetAlpha(1)
+    b:Show()
+end
+
+local function ShowSamples()
+    local mode = Mode()
+    for i, s in ipairs(SAMPLES) do PaintSample(SampleFrame(i), i, s, mode) end
+    -- Tank Mode's entry, where it would sit.
+    if BUFF.key == "THORNS" and db.tankMode then
+        PaintSample(SampleFrame(0), 0, { st = "missing", ask = "Barkley" }, mode)
+    elseif samples[0] then
+        samples[0]:Hide()
+    end
+    SizeAnchor(#SAMPLES)
+end
+
+local function HideSamples()
+    for _, b in pairs(samples) do b:Hide() end
+end
+
 -- Out of combat: only the members who need the buff.
 local function Layout()
     if InCombatLockdown() or not anchor then return end
     if ns.RecalcDefer then ns.RecalcDefer() end
+    if ns.Previewing() then
+        if lastSig ~= "preview" then
+            lastSig = "preview"
+            Place({})
+        end
+        ShowSamples()
+        return
+    end
+    HideSamples()
     wipe(needList)
     if Active() then
         for _, u in ipairs(BuildRoster()) do
@@ -845,6 +926,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
 
     if event == "PLAYER_REGEN_DISABLED" then
+        if ns.preview then -- combat ends the preview
+            ns.preview = false
+            if ns.UpdateMover then ns.UpdateMover() end
+        end
+        HideSamples()
         PrepareCombat()
     elseif event == "PLAYER_REGEN_ENABLED" then
         lastSig = nil
@@ -888,6 +974,10 @@ SlashCmdList.MESOTHORNY = function(msg)
             db.whisperMsg = text:sub(1, 255)
         end
         Print("Tank whisper: " .. ns.WhisperMessage())
+    elseif cmd == "preview" then
+        ns.SetPreview(not ns.preview)
+    elseif cmd == "edit" then
+        ns.OpenEditMode()
     elseif cmd == "toggle" then
         if ns.SetEnabled then ns.SetEnabled(not db.enabled) end
     elseif cmd == "debug" then
@@ -908,7 +998,7 @@ SlashCmdList.MESOTHORNY = function(msg)
     elseif cmd == "" or cmd == "options" then
         if ns.OpenOptions then ns.OpenOptions() end
     else
-        Print("/thorny [options] | toggle | reset | message [text | reset] | debug")
+        Print("/thorny [options] | edit | preview | toggle | reset | message [text | reset] | debug")
     end
 end
 

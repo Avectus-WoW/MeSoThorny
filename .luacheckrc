@@ -24,7 +24,7 @@ read_globals = {
     "IsInRaid", "GetNumGroupMembers", "GetNumSubgroupMembers",
     "UnitClass", "UnitExists", "UnitName", "UnitIsPlayer", "UnitIsConnected",
     "UnitIsDeadOrGhost", "UnitIsUnit", "UnitInRange", "RAID_CLASS_COLORS",
-    "EditModeManagerFrame",
+    "EditModeManagerFrame", "SettingsPanel", "ShowUIPanel", "HideUIPanel",
     "Settings", "MinimalSliderWithSteppersMixin", "CreateSettingsButtonInitializer",
     "LibStub", "SendChatMessage", "strtrim", "UnitGroupRolesAssigned", "GetPartyAssignment",
     "C_ChatInfo", "Ambiguate", "strsplit", "GetUnitName", "IsInGroup",

@@ -146,6 +146,15 @@ function ns.RegisterSettings()
         .. "Type /thorny to open these options.")
 
     if CreateSettingsButtonInitializer and layout then
+        layout:AddInitializer(CreateSettingsButtonInitializer("Move in Edit Mode", "Edit Mode",
+            function() ns.OpenEditMode() end,
+            "Closes the options and opens the game's Edit Mode. Drag the blue MeSoThorny box "
+            .. "(it shows sample buttons) to move them. Same as Game Menu > Edit Mode.", false))
+        layout:AddInitializer(CreateSettingsButtonInitializer("Preview", "Show / Hide",
+            function() ns.SetPreview(not ns.preview) end,
+            "Shows sample buttons in your current look and grow direction, with a blue box you "
+            .. "can drag to move them, without Edit Mode. Close the options to see it. Click "
+            .. "again or type /thorny preview to turn it off; combat turns it off too.", false))
         layout:AddInitializer(CreateSettingsButtonInitializer("Button Position", "Reset",
             function() ns.ResetPosition() end,
             "Puts the buttons back near the middle of the screen. To move them, open Edit Mode "
