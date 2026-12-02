@@ -70,7 +70,9 @@ function ns.RegisterSettings()
         "Checked: when another MeSoThorny user in your group casts a stronger " .. spell
         .. ", only they get the buttons. Yours come back if they die, leave, go offline"
         .. (ns.BUFF.pet and ", dismiss their Imp" or "") .. " or turn MeSoThorny off.\n\n"
-        .. "Strength is the rank's damage plus " .. math.floor(ns.BUFF.coef * 100 + 0.5) .. "% of spell power ("
+        .. "Strength is the rank's damage plus " .. math.floor(ns.BUFF.coef * 100 + 0.5) .. "% of spell power"
+        .. (ns.BUFF.coefAssumed and " (an assumption: Fire Shield's real scaling hasn't been measured)" or "")
+        .. " ("
         .. (ns.BUFF.school == 4 and "Nature" or "Fire") .. "). Ties go to the first name "
         .. "alphabetically.\n\nUnchecked: you always get the buttons.")
 

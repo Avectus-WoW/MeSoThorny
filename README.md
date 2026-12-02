@@ -59,7 +59,7 @@ During combat the game locks secure buttons: no addon can show, hide, move or re
 
 MeSoThorny users in the same party or raid tell each other how strong their buff is. Druids are compared with druids and warlocks with warlocks. The strongest caster gets the buttons. Everyone else's stay hidden, and their minimap tooltip says who they're leaving it to.
 
-- **Strength** is the rank's damage per hit plus 6% of the caster's spell power in that school: Nature for Thorns, Fire for Fire Shield. The game doesn't expose spell coefficients. 6% is the community-measured value for Thorns on Forever, and Fire Shield is assumed to be the same. Improved Imp isn't counted.
+- **Strength** is the rank's damage per hit plus 6% of the caster's spell power in that school: Nature for Thorns, Fire for Fire Shield. The game doesn't expose spell coefficients. 6% is the community-measured value for Thorns on Forever. **For Fire Shield, 6% is an assumption:** its real scaling hasn't been measured, so it uses the Thorns value for now. Improved Imp isn't counted.
 - **Ties** go to the name that comes first alphabetically, so exactly one caster wins.
 - **Fallback:** if the strongest caster dies, goes offline, leaves the group, dismisses their Imp, turns MeSoThorny off or isn't heard from for about three minutes, the next strongest gets the buttons. This works in combat too.
 - Players without MeSoThorny aren't counted, because they can't say how strong they are.

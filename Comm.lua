@@ -9,7 +9,8 @@
 --  Strength = the rank's base damage per hit + BUFF.coef x the caster's spell
 --  power in the buff's school (Nature for Thorns, Fire for Fire Shield). The
 --  game doesn't expose spell coefficients: Thorns' 6% is community-measured
---  on Forever; Fire Shield's is assumed to match. Everyone computes every
+--  on Forever; Fire Shield's 6% is an ASSUMPTION (unmeasured, taken to
+--  match Thorns; BUFF.coefAssumed). Everyone computes every
 --  score from the sent rank and spell power, so a later change to the
 --  coefficient only needs everyone on the same version.
 --  Ties go to the alphabetically first name, so exactly one caster wins.
