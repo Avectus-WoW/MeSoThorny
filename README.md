@@ -11,7 +11,12 @@ Made for **WoW Forever** (interface `16001`). No other addons needed. It does no
 
 ## Features
 
-- **One button per player who needs the buff.** Each shows their name in class color, and either "missing" or the time left. Out of range players are dimmed.
+- **One button per player who needs the buff**, in one of two looks:
+  - **List:** a row with their name in class color, the damage per hit your cast would do, and either "missing" or the time left.
+  - **Icons:** a row of spell icons with their name underneath. A red border means missing, and a countdown on the icon means it's running low. The small number in the corner is your expected damage per hit.
+- **Out of range** players are dimmed.
+- **Tanks only:** optionally list only players marked as tank.
+- **Expected damage:** shown when your rank and spell power can be read. Hover a button to see the math, and the damage of the buff they have now when the game shares it.
 - **Refresh before it drops:** a player also gets a button when their buff has less than your chosen number of minutes left. At 0 you're reminded only once it's gone.
 - **Works in combat:** the buttons are secure action buttons, like action bars and raid frames, so a click casts even mid-fight. See [In combat](#in-combat) for how they behave.
 - **Edit Mode:** open Edit Mode (Game Menu > Edit Mode) and drag the blue MeSoThorny box to move the buttons.
@@ -26,6 +31,8 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 | Option | What it does |
 |---|---|
 | Enabled | Turns the buttons on or off. |
+| Display | List (rows) or Icons. |
+| Show Tanks Only | Only players marked as tank get a button: the Tank role (Role Check or Set Role) or the raid's Main Tank assignment. That includes you when you're the tank. With nobody marked as tank, there are no buttons, solo too. |
 | Remind When Under | Minutes left at which a player gets a button again (0 = only when missing). Up to 9 for Thorns, 29 for Fire Shield. |
 | Leave It to a Stronger Caster | When another MeSoThorny user casts a stronger version of your buff, only they get the buttons (on by default). |
 | Show the Minimap Button | Shows or hides the minimap button. |

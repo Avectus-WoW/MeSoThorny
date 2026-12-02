@@ -58,10 +58,13 @@ local DEFAULTS = {
     enabled = true,
     cutoff = 1,          -- minutes; 0 = only when the buff is missing
     defer = true,        -- leave it to a stronger caster in the group (Comm.lua)
+    tanksOnly = false,   -- list only members whose party/raid role is tank
+    mode = "list",       -- "list": name rows; "icons": a row of spell icons
     showMinimap = true,
 }
 
-local BUTTON_W, BUTTON_H, GAP = 150, 22, 2
+local BUTTON_W, BUTTON_H, GAP = 190, 22, 2       -- list mode rows
+local ICON_SIZE, CELL_W, CELL_H, ICON_GAP = 36, 60, 50, 4 -- icon mode cells
 local OUT_OF_RANGE_ALPHA = 0.45
 local MAX_BUTTONS = 40
 
@@ -171,10 +174,26 @@ local function BuildRoster()
     return roster
 end
 
--- Could they take the buff at all: a connected, living player. A check that
--- reads secret counts as "yes".
+-- Marked as tank: the group role (Role Check / Set Role) or the raid's Main
+-- Tank assignment. Secret reads count as "no".
+local function IsTank(u)
+    if UnitGroupRolesAssigned then
+        local role = UnitGroupRolesAssigned(u)
+        if not Secret(role) and role == "TANK" then return true end
+    end
+    if GetPartyAssignment then
+        local ok, mt = pcall(GetPartyAssignment, "MAINTANK", u)
+        if ok and not Secret(mt) and mt then return true end
+    end
+    return false
+end
+ns.IsTank = IsTank
+
+-- Could they take the buff at all: a connected, living player (and a tank,
+-- with Show Tanks Only). A check that reads secret counts as "yes".
 local function Eligible(u)
     if not UnitExists(u) then return false end
+    if db and db.tanksOnly and not IsTank(u) then return false end
     local isPlayer = UnitIsPlayer(u)
     if not Secret(isPlayer) and not isPlayer then return false end
     local online = UnitIsConnected(u)
@@ -184,20 +203,45 @@ local function Eligible(u)
     return true
 end
 
+-- The damage per hit of the buff on them now, when the game shares it.
+local function AuraDamage(aura)
+    local pts = aura.points
+    if type(pts) ~= "table" or Secret(pts) then return nil end
+    local v = pts[1]
+    if type(v) == "number" and not Secret(v) and v > 0 then return v end
+    return nil
+end
+
 -- "missing", "low" (under the cutoff), "ok", or nil when it can't be read.
--- Also returns the seconds left when known.
+-- Also returns the seconds left and the current damage per hit when known.
 local function Status(u)
     local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, u, ns.SpellName(), "HELPFUL")
     if not ok or Secret(aura) then return nil end
     if not aura then return "missing" end
+    local dmg = AuraDamage(aura)
     local exp = aura.expirationTime
-    if type(exp) ~= "number" or Secret(exp) or exp <= 0 then return "ok" end
+    if type(exp) ~= "number" or Secret(exp) or exp <= 0 then return "ok", nil, dmg end
     local left = exp - GetTime()
     local cutoff = (db and db.cutoff or 0) * 60
-    if cutoff > 0 and left < cutoff then return "low", left end
-    return "ok", left
+    if cutoff > 0 and left < cutoff then return "low", left, dmg end
+    return "ok", left, dmg
 end
 ns.Status = Status
+
+-- Damage per hit your cast would give: the rank's base damage plus the
+-- coefficient times your spell power (Thorns 6% measured, Fire Shield 6%
+-- assumed). nil while you can't cast it.
+function ns.ExpectedDamage()
+    local rank = ns.MyRank and ns.MyRank()
+    local base = rank and BUFF.base[rank]
+    if not base then return nil end
+    local sp = ns.MySP and ns.MySP() or 0
+    return math.floor(base + BUFF.coef * sp + 0.5), base, sp
+end
+
+local function Mode()
+    return db and db.mode == "icons" and "icons" or "list"
+end
 
 -- Ready: on and able to cast. Active: ready and not leaving it to a
 -- stronger caster in the group (Comm.lua).
@@ -223,6 +267,15 @@ local function ButtonOnEnter(self)
     else
         GameTooltip:AddLine("Click: cast " .. ns.SpellName() .. " on this member", 1, 1, 1)
     end
+    local dmg, base, sp = ns.ExpectedDamage()
+    if dmg then
+        GameTooltip:AddLine(("Yours: about %d damage per hit (%d + %d%% of %d spell power%s)"):format(
+            dmg, base, math.floor(BUFF.coef * 100 + 0.5), sp,
+            BUFF.coefAssumed and "; the 6% is an assumption" or ""), 0.8, 0.8, 0.8, true)
+    end
+    if self.curDamage then
+        GameTooltip:AddLine(("On them now: %d damage per hit"):format(self.curDamage), 0.8, 0.8, 0.8)
+    end
     GameTooltip:Show()
 end
 
@@ -235,6 +288,7 @@ local function Button(i)
     b:SetAttribute("type", "spell")
     b:SetAttribute("spell", ns.SpellName())
 
+    -- List look: a row with icon, name, expected damage and time.
     local bg = b:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.65)
@@ -247,13 +301,53 @@ local function Button(i)
 
     b.nameText = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.nameText:SetPoint("LEFT", icon, "RIGHT", 5, 0)
-    b.nameText:SetPoint("RIGHT", -44, 0)
+    b.nameText:SetPoint("RIGHT", -92, 0)
     b.nameText:SetJustifyH("LEFT")
     b.nameText:SetWordWrap(false)
 
     b.timeText = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.timeText:SetPoint("RIGHT", -5, 0)
     b.timeText:SetJustifyH("RIGHT")
+
+    b.dmgText = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.dmgText:SetPoint("RIGHT", -48, 0)
+    b.dmgText:SetJustifyH("RIGHT")
+
+    b.listParts = { bg, icon, b.nameText, b.timeText, b.dmgText }
+
+    -- Icon look: the spell icon, a red border while missing, the time left
+    -- on it while low, the name underneath.
+    local big = b:CreateTexture(nil, "ARTWORK")
+    big:SetSize(ICON_SIZE, ICON_SIZE)
+    big:SetPoint("TOP", 0, 0)
+    big:SetTexture(ns.SpellIcon())
+    big:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+    b.border = {}
+    local function Edge(p1, p2, horizontal)
+        local t = b:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(1, 0.1, 0.1, 1)
+        t:SetPoint(p1, big, p1); t:SetPoint(p2, big, p2)
+        if horizontal then t:SetHeight(2) else t:SetWidth(2) end
+        b.border[#b.border + 1] = t
+    end
+    Edge("TOPLEFT", "TOPRIGHT", true)
+    Edge("BOTTOMLEFT", "BOTTOMRIGHT", true)
+    Edge("TOPLEFT", "BOTTOMLEFT", false)
+    Edge("TOPRIGHT", "BOTTOMRIGHT", false)
+
+    b.countText = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    b.countText:SetPoint("CENTER", big, "CENTER", 0, 1)
+
+    b.iconDmg = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.iconDmg:SetPoint("BOTTOMRIGHT", big, "BOTTOMRIGHT", -2, 2)
+
+    b.iconName = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.iconName:SetPoint("TOP", big, "BOTTOM", 0, -2)
+    b.iconName:SetWidth(CELL_W)
+    b.iconName:SetWordWrap(false)
+
+    b.iconParts = { big, b.countText, b.iconDmg, b.iconName }
 
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b:SetScript("OnEnter", ButtonOnEnter)
@@ -263,12 +357,27 @@ local function Button(i)
     return b
 end
 
+-- Switches a button between the list and icon looks (out of combat).
+local function ApplyMode(b, mode)
+    if b.mode == mode then return end
+    b.mode = mode
+    local list = mode == "list"
+    for _, r in ipairs(b.listParts) do r:SetShown(list) end
+    for _, r in ipairs(b.iconParts) do r:SetShown(not list) end
+    for _, t in ipairs(b.border) do t:Hide() end
+    if list then b:SetSize(BUTTON_W, BUTTON_H) else b:SetSize(CELL_W, CELL_H) end
+end
+
 local function SetNameText(b, u)
     local name = UnitName(u)
     b.nameText:SetText(name or "")
+    b.iconName:SetText(name or "")
     local _, class = UnitClass(u)
     local c = class and not Secret(class) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if c then b.nameText:SetTextColor(c.r, c.g, c.b) else b.nameText:SetTextColor(1, 1, 1) end
+    local r, g, bl = 1, 1, 1
+    if c then r, g, bl = c.r, c.g, c.b end
+    b.nameText:SetTextColor(r, g, bl)
+    b.iconName:SetTextColor(r, g, bl)
 end
 
 local function InRange(u)
@@ -286,30 +395,40 @@ end
 -- One button's look for its member's current status.
 local function Paint(b)
     local u = b.unit
-    local st, left
+    local st, left, cur
     if Active() and Eligible(u) then
-        st, left = Status(u)
+        st, left, cur = Status(u)
         if st == nil then st = b.status end -- unreadable: keep what it showed
     end
-    b.status = st
+    b.status, b.curDamage = st, cur
     local need = st == "missing" or st == "low"
-    if need then
-        b:SetAlpha(InRange(u) and 1 or OUT_OF_RANGE_ALPHA)
-        if st == "low" and left then
-            b.timeText:SetFormattedText("|cffffd100%d:%02d|r", math.floor(left / 60), math.floor(left % 60))
-        else
-            b.timeText:SetText("|cffff5050missing|r")
-        end
-    else
+    if not need then
         b:SetAlpha(0)
+        return false
     end
-    return need
+    b:SetAlpha(InRange(u) and 1 or OUT_OF_RANGE_ALPHA)
+    local low = st == "low" and left
+    local clock = low and ("%d:%02d"):format(math.floor(left / 60), math.floor(left % 60))
+    local dmg = ns.ExpectedDamage()
+    if b.mode == "icons" then
+        for _, t in ipairs(b.border) do t:SetShown(not low) end
+        b.countText:SetText(clock or "")
+        b.iconDmg:SetText(dmg and ("~" .. dmg) or "")
+    else
+        b.timeText:SetText(clock and ("|cffffd100" .. clock .. "|r") or "|cffff5050missing|r")
+        b.dmgText:SetText(dmg and ("|cff99dd99~" .. dmg .. " dmg|r") or "")
+    end
+    return true
 end
 
-local function SizeAnchor(rows)
+local function SizeAnchor(n)
     if InCombatLockdown() then return end
-    rows = math.max(rows, 1)
-    anchor:SetSize(BUTTON_W, rows * BUTTON_H + (rows - 1) * GAP)
+    n = math.max(n, 1)
+    if Mode() == "icons" then
+        anchor:SetSize(n * CELL_W + (n - 1) * ICON_GAP, CELL_H)
+    else
+        anchor:SetSize(BUTTON_W, n * BUTTON_H + (n - 1) * GAP)
+    end
 end
 
 -- Lays out buttons for units (secure work: out of combat only).
@@ -317,10 +436,16 @@ local function Place(units)
     for i, u in ipairs(units) do
         if i > MAX_BUTTONS then break end
         local b = Button(i)
+        local mode = Mode()
+        ApplyMode(b, mode)
         b.unit = u
         b:SetAttribute("unit", u)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * (BUTTON_H + GAP))
+        if mode == "icons" then
+            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", (i - 1) * (CELL_W + ICON_GAP), 0)
+        else
+            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * (BUTTON_H + GAP))
+        end
         SetNameText(b, u)
         b:Show()
     end
@@ -485,6 +610,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         Reg("GROUP_ROSTER_UPDATE")
         Reg("UNIT_AURA")
         Reg("UNIT_CONNECTION")
+        Reg("PLAYER_ROLES_ASSIGNED")
         Reg("PLAYER_REGEN_DISABLED")
         Reg("PLAYER_REGEN_ENABLED")
         Reg("SPELLS_CHANGED")
@@ -508,7 +634,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         UpdateCanCast()
         SyncSpellAttribute()
         Layout()
-    elseif event == "GROUP_ROSTER_UPDATE" then
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ROLES_ASSIGNED" then
         rosterDirty = true
         Queue()
     elseif event == "UNIT_AURA" or event == "UNIT_CONNECTION" then
@@ -540,8 +666,13 @@ SlashCmdList.MESOTHORNY = function(msg)
         if ns.PrintPeers then ns.PrintPeers() end
         for _, u in ipairs(BuildRoster()) do
             local st, left = Status(u)
-            Print(("  %s %s: eligible %s, %s%s"):format(u, tostring(UnitName(u)),
-                tostring(Eligible(u)), tostring(st), left and (" (" .. math.floor(left) .. "s)") or ""))
+            Print(("  %s %s: tank %s, eligible %s, %s%s"):format(u, tostring(UnitName(u)),
+                tostring(IsTank(u)), tostring(Eligible(u)), tostring(st),
+                left and (" (" .. math.floor(left) .. "s)") or ""))
+        end
+        local dmg, base, sp = ns.ExpectedDamage()
+        if dmg then
+            Print(("expected damage per hit: %d (base %d + %.2f x %d spell power)"):format(dmg, base, BUFF.coef, sp))
         end
     elseif cmd == "" or cmd == "options" then
         if ns.OpenOptions then ns.OpenOptions() end

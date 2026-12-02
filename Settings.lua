@@ -65,6 +65,29 @@ function ns.RegisterSettings()
         .. "so you can refresh it before it drops. At 0 you're reminded only once it's gone.\n\n"
         .. "In combat the game can hide how long a buff has left. Then only a missing buff shows.")
 
+    local function ModeOptions()
+        local c = Settings.CreateControlTextContainer()
+        c:Add("list", "List")
+        c:Add("icons", "Icons")
+        return c:GetData()
+    end
+    if Settings.CreateDropdown and Settings.CreateControlTextContainer then
+        Settings.CreateDropdown(category,
+            Register("mode", "Display", function() ns.Refresh() end),
+            ModeOptions,
+            "List: a row per member with their name, your expected damage per hit and "
+            .. "\"missing\" or the time left.\n\n"
+            .. "Icons: a " .. spell .. " icon per member with their name under it. A red border "
+            .. "means missing; a countdown on the icon means it's running low.")
+    end
+
+    Settings.CreateCheckbox(category,
+        Register("tanksOnly", "Show Tanks Only", function() ns.Refresh() end),
+        "Checked: only group members marked as tank get a button: the Tank role "
+        .. "(Role Check or Set Role) or the raid's Main Tank assignment. That includes you "
+        .. "when you're the tank. Nobody marked as tank means no buttons, solo too.\n\n"
+        .. "Unchecked: everyone in the group.")
+
     Settings.CreateCheckbox(category,
         Register("defer", "Leave It to a Stronger Caster", function() ns.Refresh() end),
         "Checked: when another MeSoThorny user in your group casts a stronger " .. spell
@@ -87,7 +110,7 @@ function ns.RegisterSettings()
         layout:AddInitializer(CreateSettingsButtonInitializer("Button Position", "Reset",
             function() ns.ResetPosition() end,
             "Puts the buttons back near the middle of the screen. To move them, open Edit Mode "
-            .. "(Game Menu > Edit Mode) and drag the blue MeSoThorny box.", true))
+            .. "(Game Menu > Edit Mode) and drag the blue MeSoThorny box.", false))
     end
 
     Settings.RegisterAddOnCategory(category)
