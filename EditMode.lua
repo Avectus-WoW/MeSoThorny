@@ -18,7 +18,6 @@ local overlay
 local function Build()
     local anchor = ns.anchor
     overlay = CreateFrame("Frame", nil, anchor)
-    overlay:SetAllPoints(anchor)
     overlay:SetFrameStrata("DIALOG")
     overlay:EnableMouse(true)
     overlay:RegisterForDrag("LeftButton")
@@ -66,6 +65,12 @@ end
 
 function ns.UpdateMover()
     if not overlay then return end
+    -- Cover the samples: the anchor, plus the Tank Mode entry outside it.
+    local l, t, r, b = ns.MoverInsets()
+    local anchor = ns.anchor
+    overlay:ClearAllPoints()
+    overlay:SetPoint("TOPLEFT", anchor, "TOPLEFT", -l, t)
+    overlay:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", r, -b)
     overlay:SetShown(ns.editing or ns.preview)
     overlay.label:SetText(ns.editing and "MeSoThorny"
         or "MeSoThorny preview: drag to move, /thorny preview to close")

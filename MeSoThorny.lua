@@ -558,6 +558,20 @@ local function ShowSamples()
         samples[0]:Hide()
     end
     SizeAnchor(#SAMPLES)
+    if ns.UpdateMover then ns.UpdateMover() end
+end
+
+-- How far the mover box reaches past the anchor's edges (left, top, right,
+-- bottom): one more cell on the side opposite the growth while the Tank Mode
+-- sample shows there.
+function ns.MoverInsets()
+    if not (samples[0] and samples[0]:IsShown()) then return 0, 0, 0, 0 end
+    local w, h, gap = Cell()
+    local g = Grow()
+    if g == "up" then return 0, 0, 0, h + gap end
+    if g == "right" then return w + gap, 0, 0, 0 end
+    if g == "left" then return 0, 0, w + gap, 0 end
+    return 0, h + gap, 0, 0
 end
 
 local function HideSamples()
