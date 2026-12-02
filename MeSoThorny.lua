@@ -60,7 +60,8 @@ local DEFAULTS = {
     defer = true,        -- leave it to a stronger caster in the group (Comm.lua)
     tanksOnly = false,   -- list only members whose party/raid role is tank
     mode = "list",       -- "list": name rows; "icons": a row of spell icons
-    whisperStronger = true, -- as the tank, whisper the stronger caster for the buff
+    whisperStronger = true, -- as a druid tank, whisper the stronger druid for Thorns
+    whisperMsg = "May I please have Thorns, thank you.",
     showMinimap = true,
 }
 
@@ -504,7 +505,7 @@ end
 --  Tank whisper: you're marked as tank, your own buff is missing or low, and
 --  a stronger caster in the group has it (so your buttons are left to them).
 --  Whisper them once. Again only after the buff has been back up, and never
---  more than once a minute.
+--  more than once a minute. Thorns only: the whisper goes to druids alone.
 -------------------------------------------------------------------------------
 local WHISPER_GAP = 60
 local whisperedAt, whispered = -WHISPER_GAP, false
@@ -517,12 +518,18 @@ local function SendWhisper(msg, target)
     return false
 end
 
+function ns.WhisperMessage()
+    local m = type(db.whisperMsg) == "string" and strtrim(db.whisperMsg) or ""
+    if m == "" then m = DEFAULTS.whisperMsg end
+    return m
+end
+
 local function CheckTankWhisper()
-    if not (db.whisperStronger and Ready() and IsTank("player")) then
+    if not (BUFF.key == "THORNS" and db.whisperStronger and Ready() and IsTank("player")) then
         whispered = false
         return
     end
-    local st, left = Status("player")
+    local st = Status("player")
     if st == nil then return end -- can't read it: decide later
     if st ~= "missing" and st ~= "low" then
         whispered = false
@@ -530,18 +537,15 @@ local function CheckTankWhisper()
     end
     local target = ns.DeferTo and ns.DeferTo()
     if not target or whispered or GetTime() - whisperedAt < WHISPER_GAP then return end
+    -- Druids only: check their class through their group unit.
+    local unit = ns.PeerUnit and ns.PeerUnit(target)
+    local class
+    if unit then class = select(2, UnitClass(unit)) end
+    if Secret(class) or class ~= "DRUID" then return end
     whispered, whisperedAt = true, GetTime()
 
-    local spell = ns.SpellName()
-    local state = st == "missing" and "is missing"
-        or ("has %d:%02d left"):format(math.floor(left / 60), math.floor(left % 60))
-    local mine = ns.ExpectedDamage()
-    local theirs = ns.PeerDamage and ns.PeerDamage(target)
-    local compare = (mine and theirs) and (" (about %d damage per hit vs my %d)"):format(theirs, mine) or ""
-    local msg = ("[MeSoThorny] I'm tanking and my %s %s. Yours is stronger%s, could you put it on me?")
-        :format(spell, state, compare)
-    if SendWhisper(msg, target) then
-        Print("Asked " .. target .. " for " .. spell .. ".")
+    if SendWhisper(ns.WhisperMessage(), target) then
+        Print("Asked " .. target .. " for " .. ns.SpellName() .. ".")
     end
 end
 
@@ -704,6 +708,18 @@ SlashCmdList.MESOTHORNY = function(msg)
     if cmd == "reset" then
         ns.ResetPosition()
         Print("Position reset.")
+    elseif cmd == "message" or cmd:sub(1, 8) == "message " then
+        if BUFF.key ~= "THORNS" then
+            Print("The tank whisper is for Thorns only (druids).")
+            return
+        end
+        local text = strtrim(strtrim(msg or ""):sub(8))
+        if text:lower() == "reset" then
+            db.whisperMsg = DEFAULTS.whisperMsg
+        elseif text ~= "" then
+            db.whisperMsg = text:sub(1, 255)
+        end
+        Print("Tank whisper: " .. ns.WhisperMessage())
     elseif cmd == "toggle" then
         if ns.SetEnabled then ns.SetEnabled(not db.enabled) end
     elseif cmd == "debug" then
@@ -724,7 +740,7 @@ SlashCmdList.MESOTHORNY = function(msg)
     elseif cmd == "" or cmd == "options" then
         if ns.OpenOptions then ns.OpenOptions() end
     else
-        Print("/thorny [options] | toggle | reset | debug")
+        Print("/thorny [options] | toggle | reset | message [text | reset] | debug")
     end
 end
 

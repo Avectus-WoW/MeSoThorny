@@ -168,6 +168,9 @@ end
 
 function ns.DeferTo() return deferTo end
 
+-- A caster's group unit, when known.
+function ns.PeerUnit(name) return nameToUnit[name] end
+
 -- A caster's expected damage per hit, from what they last sent.
 function ns.PeerDamage(name)
     local p = peers[name]

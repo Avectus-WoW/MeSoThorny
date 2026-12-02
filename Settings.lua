@@ -99,14 +99,17 @@ function ns.RegisterSettings()
         .. (ns.BUFF.school == 4 and "Nature" or "Fire") .. "). Ties go to the first name "
         .. "alphabetically.\n\nUnchecked: you always get the buttons.")
 
-    Settings.CreateCheckbox(category,
-        Register("whisperStronger", "Whisper the Stronger Caster When I Tank", function() ns.Refresh() end),
-        "Checked: while you're marked as tank and your own " .. spell .. " is missing or running low, "
-        .. "and another MeSoThorny user in the group casts a stronger one, MeSoThorny whispers them "
-        .. "once to ask for it. It asks again only after the buff has been back up, and never more "
-        .. "than once a minute.\n\n"
-        .. "Needs Leave It to a Stronger Caster on (that's how it knows who's stronger).\n\n"
-        .. "Unchecked: no whispers.")
+    if ns.BUFF.key == "THORNS" then
+        Settings.CreateCheckbox(category,
+            Register("whisperStronger", "Whisper the Stronger Druid When I Tank", function() ns.Refresh() end),
+            "Checked: while you're marked as tank and your own Thorns is missing or running low, "
+            .. "and another MeSoThorny druid in the group casts a stronger one, MeSoThorny whispers "
+            .. "them once to ask for it. Only druids are whispered. It asks again only after Thorns "
+            .. "has been back up, and never more than once a minute.\n\n"
+            .. "Change the message on the Tank Whisper page below, or with /thorny message <text>.\n\n"
+            .. "Needs Leave It to a Stronger Caster on (that's how it knows who's stronger).\n\n"
+            .. "Unchecked: no whispers.")
+    end
 
     Settings.CreateCheckbox(category,
         Register("showMinimap", "Show the Minimap Button", function(v)
@@ -123,4 +126,67 @@ function ns.RegisterSettings()
     end
 
     Settings.RegisterAddOnCategory(category)
+    if ns.BUFF.key == "THORNS" then ns.RegisterWhisperPage(category) end
+end
+
+-- A sub-page with a text box for the tank whisper (the settings list has no
+-- text control).
+function ns.RegisterWhisperPage(parent)
+    if not Settings.RegisterCanvasLayoutSubcategory then return end
+    local db, defaults = ns.db, ns.DEFAULTS
+    local page = CreateFrame("Frame")
+
+    local title = page:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText("Tank Whisper")
+
+    local help = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    help:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    help:SetWidth(560)
+    help:SetJustifyH("LEFT")
+    help:SetText("What MeSoThorny whispers to a stronger druid when you're tanking without Thorns "
+        .. "(with Whisper the Stronger Druid When I Tank checked). Press Enter to save.")
+
+    local box = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+    box:SetSize(440, 24)
+    box:SetPoint("TOPLEFT", help, "BOTTOMLEFT", 6, -14)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(255)
+
+    local saved = page:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    saved:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -6, -6)
+
+    local function Show()
+        box:SetText(ns.WhisperMessage())
+        box:SetCursorPosition(0)
+        saved:SetText("")
+    end
+    local function Save()
+        local text = strtrim(box:GetText() or "")
+        db.whisperMsg = text ~= "" and text or defaults.whisperMsg
+        Show()
+        saved:SetText("Saved.")
+    end
+    box:SetScript("OnEnterPressed", function(self) Save(); self:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function(self) Show(); self:ClearFocus() end)
+
+    local reset = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    reset:SetSize(120, 22)
+    reset:SetPoint("LEFT", box, "RIGHT", 10, 0)
+    reset:SetText("Reset")
+    reset:SetScript("OnClick", function()
+        db.whisperMsg = defaults.whisperMsg
+        Show()
+        saved:SetText("Back to the default.")
+    end)
+    reset:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Reset", 1, 1, 1)
+        GameTooltip:AddLine("Back to \"" .. defaults.whisperMsg .. "\"", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    reset:SetScript("OnLeave", GameTooltip_Hide)
+
+    page:SetScript("OnShow", Show)
+    Settings.RegisterCanvasLayoutSubcategory(parent, page, "Tank Whisper")
 end

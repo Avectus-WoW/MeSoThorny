@@ -35,7 +35,7 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 | Show Tanks Only | Only players marked as tank get a button: the Tank role (Role Check or Set Role) or the raid's Main Tank assignment. That includes you when you're the tank. With nobody marked as tank, there are no buttons, solo too. |
 | Remind When Under | Minutes left at which a player gets a button again (0 = only when missing). Up to 9 for Thorns, 29 for Fire Shield. |
 | Leave It to a Stronger Caster | When another MeSoThorny user casts a stronger version of your buff, only they get the buttons (on by default). |
-| Whisper the Stronger Caster When I Tank | While you tank and lack the buff, whisper the stronger caster once to ask for it (on by default). |
+| Whisper the Stronger Druid When I Tank | Druids: while you tank without Thorns, whisper the stronger druid once to ask for it (on by default). The message is on the Tank Whisper page. |
 | Show the Minimap Button | Shows or hides the minimap button. |
 | Button Position: Reset | Puts the buttons back near the middle of the screen. |
 
@@ -46,6 +46,7 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 | `/thorny` or `/mesothorny` | Open the options |
 | `/thorny toggle` | Turn the reminders on or off |
 | `/thorny reset` | Reset the button position |
+| `/thorny message <text>` | Set the tank whisper (druids). `/thorny message` shows it, `/thorny message reset` restores the default. |
 | `/thorny debug` | Print what the addon sees for each group member (useful in bug reports) |
 
 **Minimap button:**
@@ -70,7 +71,8 @@ MeSoThorny users in the same party or raid tell each other how strong their buff
 - **Strength** is the rank's damage per hit plus 6% of the caster's spell power in that school: Nature for Thorns, Fire for Fire Shield. The game doesn't expose spell coefficients. 6% is the community-measured value for Thorns on Forever. **For Fire Shield, 6% is an assumption:** its real scaling hasn't been measured, so it uses the Thorns value for now. Improved Imp isn't counted.
 - **Ties** go to the name that comes first alphabetically, so exactly one caster wins.
 - **Fallback:** if the strongest caster dies, goes offline, leaves the group, dismisses their Imp, turns MeSoThorny off or isn't heard from for about three minutes, the next strongest gets the buttons. This works in combat too.
-- **Tank whisper:** when you're marked as tank, your own buff is missing or running low, and a stronger caster has it, MeSoThorny whispers them once to ask for it. The whisper includes both expected damages. It asks again only after the buff has been back up, never more than once a minute. Turn it off with **Whisper the Stronger Caster When I Tank**.
+- **Tank whisper (Thorns only):** when you're a druid marked as tank, your own Thorns is missing or running low, and a stronger MeSoThorny druid is in the group, MeSoThorny whispers them once: "May I please have Thorns, thank you." Only druids are whispered. It asks again only after Thorns has been back up, never more than once a minute. Change the message on the **Tank Whisper** options page or with `/thorny message <text>`. Turn it off with **Whisper the Stronger Druid When I Tank**.
+- **Fire Shield** only counts warlocks whose Imp is out with Fire Shield on its pet bar. Summoning or dismissing the Imp updates the group right away.
 - Players without MeSoThorny aren't counted, because they can't say how strong they are.
 - Turn off **Leave It to a Stronger Caster** to always get the buttons yourself.
 

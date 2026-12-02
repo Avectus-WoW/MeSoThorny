@@ -26,7 +26,7 @@ read_globals = {
     "UnitIsDeadOrGhost", "UnitIsUnit", "UnitInRange", "RAID_CLASS_COLORS",
     "EditModeManagerFrame",
     "Settings", "MinimalSliderWithSteppersMixin", "CreateSettingsButtonInitializer",
-    "LibStub", "SendChatMessage", "UnitGroupRolesAssigned", "GetPartyAssignment",
+    "LibStub", "SendChatMessage", "strtrim", "UnitGroupRolesAssigned", "GetPartyAssignment",
     "C_ChatInfo", "Ambiguate", "strsplit", "GetUnitName", "IsInGroup",
     "LE_PARTY_CATEGORY_INSTANCE", "GetSpellBonusDamage",
 }
