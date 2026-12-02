@@ -15,6 +15,7 @@ Made for **WoW Forever** (interface `16001`). No other addons needed. It does no
 - **Refresh before it drops:** a player also gets a button when their buff has less than your chosen number of minutes left. At 0 you're reminded only once it's gone.
 - **Works in combat:** the buttons are secure action buttons, like action bars and raid frames, so a click casts even mid-fight. See [In combat](#in-combat) for how they behave.
 - **Edit Mode:** open Edit Mode (Game Menu > Edit Mode) and drag the blue MeSoThorny box to move the buttons.
+- **Strongest caster only:** when several MeSoThorny users in the group cast the same buff, only the one with the strongest version gets the buttons. See [Groups with more than one caster](#groups-with-more-than-one-caster).
 - **Keybind:** Key Bindings > AddOns > MeSoThorny > "Buff the top member in the list".
 - **Minimap button** with a tooltip that lists who needs the buff.
 
@@ -26,6 +27,7 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 |---|---|
 | Enabled | Turns the buttons on or off. |
 | Remind When Under | Minutes left at which a player gets a button again (0 = only when missing). Up to 9 for Thorns, 29 for Fire Shield. |
+| Leave It to a Stronger Caster | When another MeSoThorny user casts a stronger version of your buff, only they get the buttons (on by default). |
 | Show the Minimap Button | Shows or hides the minimap button. |
 | Button Position: Reset | Puts the buttons back near the middle of the screen. |
 
@@ -52,6 +54,16 @@ During combat the game locks secure buttons: no addon can show, hide, move or re
 - **A hidden button is still there and still clickable.** Clicking an empty spot inside the list in combat can cast the buff on someone who already has it.
 - When combat ends, the list closes up again to just the players who need the buff.
 - The game can hide aura details in combat. If a player's buff can't be read, their button keeps its last state. If only the time left is hidden, the buff counts as up.
+
+## Groups with more than one caster
+
+MeSoThorny users in the same party or raid tell each other how strong their buff is. Druids are compared with druids and warlocks with warlocks. The strongest caster gets the buttons. Everyone else's stay hidden, and their minimap tooltip says who they're leaving it to.
+
+- **Strength** is the rank's damage per hit plus 6% of the caster's spell power in that school: Nature for Thorns, Fire for Fire Shield. The game doesn't expose spell coefficients. 6% is the community-measured value for Thorns on Forever, and Fire Shield is assumed to be the same. Improved Imp isn't counted.
+- **Ties** go to the name that comes first alphabetically, so exactly one caster wins.
+- **Fallback:** if the strongest caster dies, goes offline, leaves the group, dismisses their Imp, turns MeSoThorny off or isn't heard from for about three minutes, the next strongest gets the buttons. This works in combat too.
+- Players without MeSoThorny aren't counted, because they can't say how strong they are.
+- Turn off **Leave It to a Stronger Caster** to always get the buttons yourself.
 
 ## Good to know
 

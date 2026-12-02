@@ -66,6 +66,15 @@ function ns.RegisterSettings()
         .. "In combat the game can hide how long a buff has left. Then only a missing buff shows.")
 
     Settings.CreateCheckbox(category,
+        Register("defer", "Leave It to a Stronger Caster", function() ns.Refresh() end),
+        "Checked: when another MeSoThorny user in your group casts a stronger " .. spell
+        .. ", only they get the buttons. Yours come back if they die, leave, go offline"
+        .. (ns.BUFF.pet and ", dismiss their Imp" or "") .. " or turn MeSoThorny off.\n\n"
+        .. "Strength is the rank's damage plus " .. math.floor(ns.BUFF.coef * 100 + 0.5) .. "% of spell power ("
+        .. (ns.BUFF.school == 4 and "Nature" or "Fire") .. "). Ties go to the first name "
+        .. "alphabetically.\n\nUnchecked: you always get the buttons.")
+
+    Settings.CreateCheckbox(category,
         Register("showMinimap", "Show the Minimap Button", function(v)
             if ns.SetMinimapShown then ns.SetMinimapShown(v) end
         end),

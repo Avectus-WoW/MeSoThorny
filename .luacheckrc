@@ -27,4 +27,6 @@ read_globals = {
     "EditModeManagerFrame",
     "Settings", "MinimalSliderWithSteppersMixin", "CreateSettingsButtonInitializer",
     "LibStub",
+    "C_ChatInfo", "Ambiguate", "strsplit", "GetUnitName", "IsInGroup",
+    "LE_PARTY_CATEGORY_INSTANCE", "GetSpellBonusDamage",
 }

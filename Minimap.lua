@@ -42,6 +42,8 @@ local function OnTooltipShow(tt)
     local spell = ns.SpellName()
     if not db.enabled then
         tt:AddLine("Reminders are off.", 0.6, 0.6, 0.6)
+    elseif ns.DeferTo() then
+        tt:AddLine("Leaving " .. spell .. " to " .. ns.DeferTo() .. ", who casts a stronger one.", 0.6, 1, 0.6)
     elseif not ns.CanCast() then
         tt:AddLine(ns.BUFF.pet and ("Summon your Imp to cast " .. spell .. ".")
             or ("You don't know " .. spell .. " yet."), 1, 0.5, 0.25)

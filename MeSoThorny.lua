@@ -30,11 +30,19 @@ local _, CLASS = UnitClass("player")
 local BUFFS = {
     DRUID = {
         ranks = { 467, 782, 1075, 8914, 9756, 9910 },
+        base = { 3, 6, 9, 12, 15, 18 },     -- damage per hit, per rank
+        school = 4,                          -- Nature (GetSpellBonusDamage)
+        coef = 0.06,                         -- per hit, community-measured (since the Oct 8 build)
+        key = "THORNS",
         fallbackName = "Thorns",
         maxMinutes = 9,
     },
     WARLOCK = {
         ranks = { 2947, 8316, 8317, 11770, 11771 },
+        base = { 3, 6, 9, 11, 13 },
+        school = 3,                          -- Fire
+        coef = 0.06,                         -- assumed the same as Thorns (not measured)
+        key = "FIRESHIELD",
         fallbackName = "Fire Shield",
         pet = true,
         maxMinutes = 29,
@@ -48,6 +56,7 @@ if not BUFF then return end -- other classes: the addon does nothing
 local DEFAULTS = {
     enabled = true,
     cutoff = 1,          -- minutes; 0 = only when the buff is missing
+    defer = true,        -- leave it to a stronger caster in the group (Comm.lua)
     showMinimap = true,
 }
 
@@ -104,42 +113,48 @@ local function KnownPlayer(id)
 end
 
 -- Fire Shield: on the pet's action bar while the Imp is out.
-local function PetHasIt()
-    if not UnitExists("pet") then return false end
+-- Returns the rank index the Imp has (1 when the rank can't be told), or nil.
+local function PetRank()
+    if not UnitExists("pet") then return nil end
     local want = ns.SpellName()
+    local found
     for i = 1, (NUM_PET_ACTION_SLOTS or 10) do
         local name, _, _, _, _, _, spellID = GetPetActionInfo(i)
         if spellID and not Secret(spellID) then
-            for _, id in ipairs(BUFF.ranks) do
-                if id == spellID then return true end
+            for r, id in ipairs(BUFF.ranks) do
+                if id == spellID then return r end
             end
         end
-        if name and not Secret(name) and name == want then return true end
+        if name and not Secret(name) and name == want then found = true end
     end
-    for _, id in ipairs(BUFF.ranks) do
+    for r = #BUFF.ranks, 1, -1 do
         if IsSpellKnown then
-            local ok, r = pcall(IsSpellKnown, id, true)
-            if ok and r and not Secret(r) then return true end
+            local ok, known = pcall(IsSpellKnown, BUFF.ranks[r], true)
+            if ok and known and not Secret(known) then return r end
         end
     end
-    return false
+    return found and 1 or nil
 end
 
 -- Whether you can cast the buff right now (learned; for Fire Shield, the
 -- Imp is out). Cached; SPELLS_CHANGED / pet events refresh it.
 local canCast = false
+local myRank            -- index into BUFF.ranks of the best rank you cast
 local function UpdateCanCast()
+    myRank = nil
     if BUFF.pet then
-        canCast = PetHasIt()
+        myRank = PetRank()
     else
-        canCast = false
         for i = #BUFF.ranks, 1, -1 do
-            if KnownPlayer(BUFF.ranks[i]) then canCast = true; break end
+            if KnownPlayer(BUFF.ranks[i]) then myRank = i; break end
         end
     end
+    canCast = myRank ~= nil
+    if ns.OnCasterChanged then ns.OnCasterChanged() end
 end
 
 function ns.CanCast() return canCast end
+function ns.MyRank() return myRank end
 
 -------------------------------------------------------------------------------
 --  Group members and their buff
@@ -183,8 +198,15 @@ local function Status(u)
 end
 ns.Status = Status
 
-local function Active()
+-- Ready: on and able to cast. Active: ready and not leaving it to a
+-- stronger caster in the group (Comm.lua).
+local function Ready()
     return db and db.enabled and canCast
+end
+ns.Ready = function() return Ready() and true or false end
+
+local function Active()
+    return Ready() and not (ns.DeferTo and ns.DeferTo())
 end
 
 -------------------------------------------------------------------------------
@@ -309,6 +331,7 @@ end
 -- Out of combat: only the members who need the buff.
 local function Layout()
     if InCombatLockdown() or not anchor then return end
+    if ns.RecalcDefer then ns.RecalcDefer() end
     wipe(needList)
     if Active() then
         for _, u in ipairs(BuildRoster()) do
@@ -330,10 +353,13 @@ end
 -- for every other member after them, invisible until they need it.
 local function PrepareCombat()
     if InCombatLockdown() or not anchor then return end
-    if not Active() then
+    -- Ready, not Active: a stronger caster may die or leave mid-fight, and
+    -- then these buttons take over.
+    if not Ready() then
         Place({})
         return
     end
+    if ns.RecalcDefer then ns.RecalcDefer() end
     local list, seen = {}, {}
     for i = 1, shown do
         local u = buttons[i].unit
@@ -350,6 +376,7 @@ end
 -- Repaints (in combat) or re-lays out (out of combat).
 local function Update()
     if not anchor then return end
+    if ns.RecalcDefer then ns.RecalcDefer() end
     if InCombatLockdown() then
         for i = 1, shown do Paint(buttons[i]) end
     else
@@ -467,7 +494,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
         -- Time passes without events (the cutoff, range): repaint each second.
         C_Timer.NewTicker(1, function()
-            if Active() or shown > 0 then Update() end
+            if Ready() or shown > 0 then Update() end
         end)
         return
     end
@@ -509,6 +536,7 @@ SlashCmdList.MESOTHORNY = function(msg)
         Print(("class %s, spell %s, can cast %s, enabled %s, combat %s, buttons %d"):format(
             CLASS, ns.SpellName(), tostring(canCast), tostring(db.enabled),
             tostring(InCombatLockdown()), shown))
+        if ns.PrintPeers then ns.PrintPeers() end
         for _, u in ipairs(BuildRoster()) do
             local st, left = Status(u)
             Print(("  %s %s: eligible %s, %s%s"):format(u, tostring(UnitName(u)),
