@@ -60,6 +60,7 @@ local DEFAULTS = {
     defer = true,        -- leave it to a stronger caster in the group (Comm.lua)
     tanksOnly = false,   -- list only members whose party/raid role is tank
     mode = "list",       -- "list": name rows; "icons": a row of spell icons
+    whisperStronger = true, -- as the tank, whisper the stronger caster for the buff
     showMinimap = true,
 }
 
@@ -499,10 +500,56 @@ local function PrepareCombat()
     for i = 1, shown do Paint(buttons[i]) end
 end
 
+-------------------------------------------------------------------------------
+--  Tank whisper: you're marked as tank, your own buff is missing or low, and
+--  a stronger caster in the group has it (so your buttons are left to them).
+--  Whisper them once. Again only after the buff has been back up, and never
+--  more than once a minute.
+-------------------------------------------------------------------------------
+local WHISPER_GAP = 60
+local whisperedAt, whispered = -WHISPER_GAP, false
+
+local function SendWhisper(msg, target)
+    if C_ChatInfo and C_ChatInfo.SendChatMessage then
+        return pcall(C_ChatInfo.SendChatMessage, msg, "WHISPER", nil, target)
+    end
+    if SendChatMessage then return pcall(SendChatMessage, msg, "WHISPER", nil, target) end
+    return false
+end
+
+local function CheckTankWhisper()
+    if not (db.whisperStronger and Ready() and IsTank("player")) then
+        whispered = false
+        return
+    end
+    local st, left = Status("player")
+    if st == nil then return end -- can't read it: decide later
+    if st ~= "missing" and st ~= "low" then
+        whispered = false
+        return
+    end
+    local target = ns.DeferTo and ns.DeferTo()
+    if not target or whispered or GetTime() - whisperedAt < WHISPER_GAP then return end
+    whispered, whisperedAt = true, GetTime()
+
+    local spell = ns.SpellName()
+    local state = st == "missing" and "is missing"
+        or ("has %d:%02d left"):format(math.floor(left / 60), math.floor(left % 60))
+    local mine = ns.ExpectedDamage()
+    local theirs = ns.PeerDamage and ns.PeerDamage(target)
+    local compare = (mine and theirs) and (" (about %d damage per hit vs my %d)"):format(theirs, mine) or ""
+    local msg = ("[MeSoThorny] I'm tanking and my %s %s. Yours is stronger%s, could you put it on me?")
+        :format(spell, state, compare)
+    if SendWhisper(msg, target) then
+        Print("Asked " .. target .. " for " .. spell .. ".")
+    end
+end
+
 -- Repaints (in combat) or re-lays out (out of combat).
 local function Update()
     if not anchor then return end
     if ns.RecalcDefer then ns.RecalcDefer() end
+    CheckTankWhisper()
     if InCombatLockdown() then
         for i = 1, shown do Paint(buttons[i]) end
     else

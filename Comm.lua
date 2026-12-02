@@ -168,6 +168,13 @@ end
 
 function ns.DeferTo() return deferTo end
 
+-- A caster's expected damage per hit, from what they last sent.
+function ns.PeerDamage(name)
+    local p = peers[name]
+    if not p then return nil end
+    return math.floor(Score(p.rank, p.sp) / 100 + 0.5)
+end
+
 -- For /thorny debug.
 function ns.PrintPeers()
     ns.Print(("you: rank %s, spell power %d, strength %.2f"):format(

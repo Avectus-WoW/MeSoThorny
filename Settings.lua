@@ -100,6 +100,15 @@ function ns.RegisterSettings()
         .. "alphabetically.\n\nUnchecked: you always get the buttons.")
 
     Settings.CreateCheckbox(category,
+        Register("whisperStronger", "Whisper the Stronger Caster When I Tank", function() ns.Refresh() end),
+        "Checked: while you're marked as tank and your own " .. spell .. " is missing or running low, "
+        .. "and another MeSoThorny user in the group casts a stronger one, MeSoThorny whispers them "
+        .. "once to ask for it. It asks again only after the buff has been back up, and never more "
+        .. "than once a minute.\n\n"
+        .. "Needs Leave It to a Stronger Caster on (that's how it knows who's stronger).\n\n"
+        .. "Unchecked: no whispers.")
+
+    Settings.CreateCheckbox(category,
         Register("showMinimap", "Show the Minimap Button", function(v)
             if ns.SetMinimapShown then ns.SetMinimapShown(v) end
         end),
