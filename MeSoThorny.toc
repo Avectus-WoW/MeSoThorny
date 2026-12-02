@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: MeSoThorny
+## Author: Avectus
+## IconTexture: Interface\Icons\Spell_Nature_Thorns
+## Notes: Clickable reminders for group members missing your Thorns (druid) or your Imp's Fire Shield (warlock).
+## Version: 1.0.0
+## AddonCompartmentFunc: MeSoThorny_OnAddonCompartmentClick
+## SavedVariablesPerCharacter: MeSoThornyDB
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+
+MeSoThorny.lua
+EditMode.lua
+Settings.lua
+Minimap.lua

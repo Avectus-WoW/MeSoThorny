@@ -1,0 +1,6 @@
+package-as: MeSoThorny
+
+ignore:
+  - .github
+  - .luacheckrc
+  - .gitignore

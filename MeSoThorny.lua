@@ -1,0 +1,542 @@
+-------------------------------------------------------------------------------
+--  MeSoThorny
+--
+--  Watches your party or raid for your buff (a druid's Thorns, a warlock
+--  Imp's Fire Shield) and lists everyone missing it, or with less than the
+--  chosen minutes left, as clickable buttons that cast it on them.
+--
+--  The buttons are secure (SecureActionButtonTemplate), so they work in
+--  combat. Combat locks secure frames: nothing can be shown, hidden, moved or
+--  retargeted until it ends. So:
+--    * Out of combat the list is rebuilt freely: only the members who need
+--      the buff get a button, top to bottom.
+--    * When combat starts (PLAYER_REGEN_DISABLED, the last moment changes are
+--      allowed) every other member gets a button too, after the ones showing.
+--      In combat only alpha changes: a button shows while its member needs
+--      the buff and is invisible otherwise.
+--    * When combat ends the list is rebuilt again.
+--
+--  In combat the game can hide aura data (secret values). A member whose aura
+--  can't be read keeps whatever their button showed before; an expiry that
+--  can't be read counts as "still up".
+-------------------------------------------------------------------------------
+local ADDON, ns = ...
+
+local _, CLASS = UnitClass("player")
+
+-- ranks: every rank of the buff, lowest first (any of them counts as up).
+-- pet: cast by the pet (Fire Shield is the Imp's spell).
+-- maxMinutes: the reminder slider's top end (just under the buff's duration).
+local BUFFS = {
+    DRUID = {
+        ranks = { 467, 782, 1075, 8914, 9756, 9910 },
+        fallbackName = "Thorns",
+        maxMinutes = 9,
+    },
+    WARLOCK = {
+        ranks = { 2947, 8316, 8317, 11770, 11771 },
+        fallbackName = "Fire Shield",
+        pet = true,
+        maxMinutes = 29,
+    },
+}
+
+local BUFF = BUFFS[CLASS]
+ns.BUFF = BUFF
+if not BUFF then return end -- other classes: the addon does nothing
+
+local DEFAULTS = {
+    enabled = true,
+    cutoff = 1,          -- minutes; 0 = only when the buff is missing
+    showMinimap = true,
+}
+
+local BUTTON_W, BUTTON_H, GAP = 150, 22, 2
+local OUT_OF_RANGE_ALPHA = 0.45
+local MAX_BUTTONS = 40
+
+local db
+local anchor            -- holds the buttons; Edit Mode moves it
+local buttons = {}      -- [i] = secure button, created on demand
+local shown = 0         -- buttons 1..shown are laid out
+local roster = {}       -- scratch: current group unit tokens
+local needList = {}     -- scratch: tokens that need the buff
+local lastSig           -- what the last out-of-combat layout showed
+local rosterDirty = false
+
+local function Secret(v)
+    return issecretvalue ~= nil and issecretvalue(v)
+end
+
+local function Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff66cc66MeSoThorny:|r " .. msg)
+end
+ns.Print = Print
+
+-------------------------------------------------------------------------------
+--  The spell
+-------------------------------------------------------------------------------
+local spellName
+function ns.SpellName()
+    if not spellName then
+        local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(BUFF.ranks[1])
+        if type(n) == "string" and not Secret(n) then spellName = n end
+    end
+    return spellName or BUFF.fallbackName
+end
+
+function ns.SpellIcon()
+    local t = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(BUFF.ranks[1])
+    if t and not Secret(t) then return t end
+    return "Interface\\Icons\\Spell_Nature_Thorns"
+end
+
+local function KnownPlayer(id)
+    if C_SpellBook and C_SpellBook.IsSpellKnown then
+        local ok, r = pcall(C_SpellBook.IsSpellKnown, id)
+        if ok and r and not Secret(r) then return true end
+    end
+    if IsSpellKnown then
+        local ok, r = pcall(IsSpellKnown, id)
+        if ok and r and not Secret(r) then return true end
+    end
+    return false
+end
+
+-- Fire Shield: on the pet's action bar while the Imp is out.
+local function PetHasIt()
+    if not UnitExists("pet") then return false end
+    local want = ns.SpellName()
+    for i = 1, (NUM_PET_ACTION_SLOTS or 10) do
+        local name, _, _, _, _, _, spellID = GetPetActionInfo(i)
+        if spellID and not Secret(spellID) then
+            for _, id in ipairs(BUFF.ranks) do
+                if id == spellID then return true end
+            end
+        end
+        if name and not Secret(name) and name == want then return true end
+    end
+    for _, id in ipairs(BUFF.ranks) do
+        if IsSpellKnown then
+            local ok, r = pcall(IsSpellKnown, id, true)
+            if ok and r and not Secret(r) then return true end
+        end
+    end
+    return false
+end
+
+-- Whether you can cast the buff right now (learned; for Fire Shield, the
+-- Imp is out). Cached; SPELLS_CHANGED / pet events refresh it.
+local canCast = false
+local function UpdateCanCast()
+    if BUFF.pet then
+        canCast = PetHasIt()
+    else
+        canCast = false
+        for i = #BUFF.ranks, 1, -1 do
+            if KnownPlayer(BUFF.ranks[i]) then canCast = true; break end
+        end
+    end
+end
+
+function ns.CanCast() return canCast end
+
+-------------------------------------------------------------------------------
+--  Group members and their buff
+-------------------------------------------------------------------------------
+local function BuildRoster()
+    wipe(roster)
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do roster[#roster + 1] = "raid" .. i end
+    else
+        roster[1] = "player"
+        for i = 1, GetNumSubgroupMembers() do roster[#roster + 1] = "party" .. i end
+    end
+    return roster
+end
+
+-- Could they take the buff at all: a connected, living player. A check that
+-- reads secret counts as "yes".
+local function Eligible(u)
+    if not UnitExists(u) then return false end
+    local isPlayer = UnitIsPlayer(u)
+    if not Secret(isPlayer) and not isPlayer then return false end
+    local online = UnitIsConnected(u)
+    if not Secret(online) and not online then return false end
+    local dead = UnitIsDeadOrGhost(u)
+    if not Secret(dead) and dead then return false end
+    return true
+end
+
+-- "missing", "low" (under the cutoff), "ok", or nil when it can't be read.
+-- Also returns the seconds left when known.
+local function Status(u)
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, u, ns.SpellName(), "HELPFUL")
+    if not ok or Secret(aura) then return nil end
+    if not aura then return "missing" end
+    local exp = aura.expirationTime
+    if type(exp) ~= "number" or Secret(exp) or exp <= 0 then return "ok" end
+    local left = exp - GetTime()
+    local cutoff = (db and db.cutoff or 0) * 60
+    if cutoff > 0 and left < cutoff then return "low", left end
+    return "ok", left
+end
+ns.Status = Status
+
+local function Active()
+    return db and db.enabled and canCast
+end
+
+-------------------------------------------------------------------------------
+--  Buttons
+-------------------------------------------------------------------------------
+local function ButtonOnEnter(self)
+    if self:GetAlpha() == 0 then return end -- a hidden combat slot
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("MeSoThorny", 0.4, 0.8, 0.4)
+    local name = not InCombatLockdown() and self.unit and UnitName(self.unit)
+    if type(name) == "string" and not Secret(name) then
+        GameTooltip:AddLine("Click: cast " .. ns.SpellName() .. " on " .. name, 1, 1, 1)
+    else
+        GameTooltip:AddLine("Click: cast " .. ns.SpellName() .. " on this member", 1, 1, 1)
+    end
+    GameTooltip:Show()
+end
+
+local function Button(i)
+    local b = buttons[i]
+    if b then return b end
+    b = CreateFrame("Button", "MeSoThornyButton" .. i, anchor, "SecureActionButtonTemplate")
+    b:SetSize(BUTTON_W, BUTTON_H)
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("type", "spell")
+    b:SetAttribute("spell", ns.SpellName())
+
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.65)
+
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(BUTTON_H - 2, BUTTON_H - 2)
+    icon:SetPoint("LEFT", 1, 0)
+    icon:SetTexture(ns.SpellIcon())
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+    b.nameText = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.nameText:SetPoint("LEFT", icon, "RIGHT", 5, 0)
+    b.nameText:SetPoint("RIGHT", -44, 0)
+    b.nameText:SetJustifyH("LEFT")
+    b.nameText:SetWordWrap(false)
+
+    b.timeText = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.timeText:SetPoint("RIGHT", -5, 0)
+    b.timeText:SetJustifyH("RIGHT")
+
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnEnter", ButtonOnEnter)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:Hide()
+    buttons[i] = b
+    return b
+end
+
+local function SetNameText(b, u)
+    local name = UnitName(u)
+    b.nameText:SetText(name or "")
+    local _, class = UnitClass(u)
+    local c = class and not Secret(class) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if c then b.nameText:SetTextColor(c.r, c.g, c.b) else b.nameText:SetTextColor(1, 1, 1) end
+end
+
+local function InRange(u)
+    local me = UnitIsUnit(u, "player")
+    if me and not Secret(me) then return true end
+    if C_Spell and C_Spell.IsSpellInRange and not BUFF.pet then
+        local r = C_Spell.IsSpellInRange(ns.SpellName(), u)
+        if r ~= nil and not Secret(r) then return r end
+    end
+    local inRange, checked = UnitInRange(u)
+    if Secret(inRange) or Secret(checked) or not checked then return true end
+    return inRange
+end
+
+-- One button's look for its member's current status.
+local function Paint(b)
+    local u = b.unit
+    local st, left
+    if Active() and Eligible(u) then
+        st, left = Status(u)
+        if st == nil then st = b.status end -- unreadable: keep what it showed
+    end
+    b.status = st
+    local need = st == "missing" or st == "low"
+    if need then
+        b:SetAlpha(InRange(u) and 1 or OUT_OF_RANGE_ALPHA)
+        if st == "low" and left then
+            b.timeText:SetFormattedText("|cffffd100%d:%02d|r", math.floor(left / 60), math.floor(left % 60))
+        else
+            b.timeText:SetText("|cffff5050missing|r")
+        end
+    else
+        b:SetAlpha(0)
+    end
+    return need
+end
+
+local function SizeAnchor(rows)
+    if InCombatLockdown() then return end
+    rows = math.max(rows, 1)
+    anchor:SetSize(BUTTON_W, rows * BUTTON_H + (rows - 1) * GAP)
+end
+
+-- Lays out buttons for units (secure work: out of combat only).
+local function Place(units)
+    for i, u in ipairs(units) do
+        if i > MAX_BUTTONS then break end
+        local b = Button(i)
+        b.unit = u
+        b:SetAttribute("unit", u)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * (BUTTON_H + GAP))
+        SetNameText(b, u)
+        b:Show()
+    end
+    shown = math.min(#units, MAX_BUTTONS)
+    for i = shown + 1, #buttons do buttons[i]:Hide() end
+    SizeAnchor(ns.editing and math.max(shown, 3) or shown)
+end
+
+-- Out of combat: only the members who need the buff.
+local function Layout()
+    if InCombatLockdown() or not anchor then return end
+    wipe(needList)
+    if Active() then
+        for _, u in ipairs(BuildRoster()) do
+            if Eligible(u) then
+                local st = Status(u)
+                if st == "missing" or st == "low" then needList[#needList + 1] = u end
+            end
+        end
+    end
+    local sig = table.concat(needList, ",")
+    if sig ~= lastSig or rosterDirty then
+        lastSig, rosterDirty = sig, false
+        Place(needList)
+    end
+    for i = 1, shown do Paint(buttons[i]) end
+end
+
+-- Combat is starting: keep the buttons showing where they are and add one
+-- for every other member after them, invisible until they need it.
+local function PrepareCombat()
+    if InCombatLockdown() or not anchor then return end
+    if not Active() then
+        Place({})
+        return
+    end
+    local list, seen = {}, {}
+    for i = 1, shown do
+        local u = buttons[i].unit
+        list[#list + 1] = u; seen[u] = true
+    end
+    for _, u in ipairs(BuildRoster()) do
+        if not seen[u] then list[#list + 1] = u end
+    end
+    Place(list)
+    lastSig = nil
+    for i = 1, shown do Paint(buttons[i]) end
+end
+
+-- Repaints (in combat) or re-lays out (out of combat).
+local function Update()
+    if not anchor then return end
+    if InCombatLockdown() then
+        for i = 1, shown do Paint(buttons[i]) end
+    else
+        Layout()
+    end
+end
+ns.Update = Update
+
+function ns.Refresh()
+    lastSig = nil
+    UpdateCanCast()
+    Update()
+end
+
+-- The spell's name can arrive late (spell data loading): out of combat,
+-- push it to every button.
+local function SyncSpellAttribute()
+    if InCombatLockdown() then return end
+    local name = ns.SpellName()
+    for _, b in ipairs(buttons) do b:SetAttribute("spell", name) end
+end
+
+-------------------------------------------------------------------------------
+--  Position (Edit Mode moves the anchor; EditMode.lua)
+-------------------------------------------------------------------------------
+function ns.ApplyPosition()
+    if InCombatLockdown() then return end
+    local p = db.position
+    anchor:ClearAllPoints()
+    if type(p) == "table" and p.point then
+        anchor:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, p.y or 0)
+    else
+        anchor:SetPoint("CENTER", UIParent, "CENTER", -300, 120)
+    end
+end
+
+function ns.SavePosition()
+    local point, _, relPoint, x, y = anchor:GetPoint(1)
+    if point then
+        db.position = { point = point, relPoint = relPoint, x = x, y = y }
+    end
+end
+
+function ns.ResetPosition()
+    if InCombatLockdown() then
+        Print("Can't move the buttons in combat.")
+        return
+    end
+    db.position = nil
+    ns.ApplyPosition()
+end
+
+-------------------------------------------------------------------------------
+--  Startup and events
+-------------------------------------------------------------------------------
+local queued = false
+local function Queue()
+    if queued then return end
+    queued = true
+    C_Timer.After(0.1, function()
+        queued = false
+        Update()
+    end)
+end
+
+local function InitDB()
+    if type(MeSoThornyDB) ~= "table" then MeSoThornyDB = {} end
+    db = MeSoThornyDB
+    for k, v in pairs(DEFAULTS) do
+        if db[k] == nil then db[k] = v end
+    end
+    ns.db = db
+    ns.DEFAULTS = DEFAULTS
+end
+
+local function CreateAnchor()
+    anchor = CreateFrame("Frame", "MeSoThornyAnchor", UIParent)
+    anchor:SetSize(BUTTON_W, BUTTON_H)
+    anchor:SetClampedToScreen(true)
+    anchor:SetMovable(true)
+    anchor:SetDontSavePosition(true)
+    ns.anchor = anchor
+    ns.ApplyPosition()
+end
+
+local events = CreateFrame("Frame")
+
+local function Reg(event, unit)
+    if C_EventUtils and C_EventUtils.IsEventValid and not C_EventUtils.IsEventValid(event) then return end
+    if unit then events:RegisterUnitEvent(event, unit) else events:RegisterEvent(event) end
+end
+
+events:RegisterEvent("ADDON_LOADED")
+events:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" then
+        if arg1 ~= ADDON then return end
+        events:UnregisterEvent("ADDON_LOADED")
+        InitDB()
+        CreateAnchor()
+        if ns.InitEditMode then ns.InitEditMode() end
+        if ns.RegisterSettings then ns.RegisterSettings() end
+
+        Reg("PLAYER_LOGIN")
+        Reg("PLAYER_ENTERING_WORLD")
+        Reg("GROUP_ROSTER_UPDATE")
+        Reg("UNIT_AURA")
+        Reg("UNIT_CONNECTION")
+        Reg("PLAYER_REGEN_DISABLED")
+        Reg("PLAYER_REGEN_ENABLED")
+        Reg("SPELLS_CHANGED")
+        Reg("LEARNED_SPELL_IN_SKILL_LINE")
+        if BUFF.pet then
+            Reg("UNIT_PET", "player")
+            Reg("PET_BAR_UPDATE")
+        end
+        -- Time passes without events (the cutoff, range): repaint each second.
+        C_Timer.NewTicker(1, function()
+            if Active() or shown > 0 then Update() end
+        end)
+        return
+    end
+
+    if event == "PLAYER_REGEN_DISABLED" then
+        PrepareCombat()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        lastSig = nil
+        rosterDirty = false
+        UpdateCanCast()
+        SyncSpellAttribute()
+        Layout()
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        rosterDirty = true
+        Queue()
+    elseif event == "UNIT_AURA" or event == "UNIT_CONNECTION" then
+        if shown > 0 or not InCombatLockdown() then Queue() end
+    else
+        -- login, zoning, spells, pet changes
+        UpdateCanCast()
+        SyncSpellAttribute()
+        Queue()
+    end
+end)
+
+-------------------------------------------------------------------------------
+--  Slash command
+-------------------------------------------------------------------------------
+SLASH_MESOTHORNY1 = "/mesothorny"
+SLASH_MESOTHORNY2 = "/thorny"
+SlashCmdList.MESOTHORNY = function(msg)
+    local cmd = strtrim(msg or ""):lower()
+    if cmd == "reset" then
+        ns.ResetPosition()
+        Print("Position reset.")
+    elseif cmd == "toggle" then
+        if ns.SetEnabled then ns.SetEnabled(not db.enabled) end
+    elseif cmd == "debug" then
+        Print(("class %s, spell %s, can cast %s, enabled %s, combat %s, buttons %d"):format(
+            CLASS, ns.SpellName(), tostring(canCast), tostring(db.enabled),
+            tostring(InCombatLockdown()), shown))
+        for _, u in ipairs(BuildRoster()) do
+            local st, left = Status(u)
+            Print(("  %s %s: eligible %s, %s%s"):format(u, tostring(UnitName(u)),
+                tostring(Eligible(u)), tostring(st), left and (" (" .. math.floor(left) .. "s)") or ""))
+        end
+    elseif cmd == "" or cmd == "options" then
+        if ns.OpenOptions then ns.OpenOptions() end
+    else
+        Print("/thorny [options] | toggle | reset | debug")
+    end
+end
+
+-- Who needs the buff right now (for the minimap tooltip).
+function ns.NeedingNames(out)
+    wipe(out)
+    for _, u in ipairs(BuildRoster()) do
+        if Eligible(u) then
+            local st, left = Status(u)
+            if st == "missing" or st == "low" then
+                local name = UnitName(u)
+                if Secret(name) then name = nil end
+                out[#out + 1] = { name = name, left = left }
+            end
+        end
+    end
+    return out
+end
+
+-- Key Bindings > AddOns: clicks the top button.
+BINDING_HEADER_MESOTHORNY = "MeSoThorny"
+_G["BINDING_NAME_CLICK MeSoThornyButton1:LeftButton"] = "Buff the top member in the list"
