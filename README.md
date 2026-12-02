@@ -32,7 +32,7 @@ Options > AddOns > MeSoThorny, or `/thorny`:
 |---|---|
 | Enabled | Turns the buttons on or off. |
 | Display | List (rows) or Icons. |
-| Show Tanks Only | Only players marked as tank get a button: the Tank role (Role Check or Set Role) or the raid's Main Tank assignment. That includes you when you're the tank. With nobody marked as tank, there are no buttons, solo too. |
+| Show Tanks Only | On by default. Only players marked as tank get a button: the Tank role (Role Check or Set Role) or the raid's Main Tank assignment. That includes you when you're the tank. With nobody marked as tank, there are no buttons, solo too. |
 | Remind When Under | Minutes left at which a player gets a button again (0 = only when missing). Up to 9 for Thorns, 29 for Fire Shield. |
 | Leave It to a Stronger Caster | When another MeSoThorny user casts a stronger version of your buff, only they get the buttons (on by default). |
 | Whisper the Stronger Druid When I Tank | Druids: while you tank without Thorns, whisper the stronger druid once to ask for it (on by default). The message is on the Tank Whisper page. |

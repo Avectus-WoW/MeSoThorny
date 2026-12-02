@@ -58,7 +58,7 @@ local DEFAULTS = {
     enabled = true,
     cutoff = 1,          -- minutes; 0 = only when the buff is missing
     defer = true,        -- leave it to a stronger caster in the group (Comm.lua)
-    tanksOnly = false,   -- list only members whose party/raid role is tank
+    tanksOnly = true,    -- list only members whose party/raid role is tank
     mode = "list",       -- "list": name rows; "icons": a row of spell icons
     whisperStronger = true, -- as a druid tank, whisper the stronger druid for Thorns
     whisperMsg = "May I please have Thorns, thank you.",
